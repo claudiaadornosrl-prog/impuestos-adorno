@@ -1764,8 +1764,213 @@ async function guardarImpuesto() {
   const { data } = await sb.from('impuestos_catalogo').select('*').order('orden'); CAT = data || []; renderCatalogo();
 }
 
+// ═══ Clodi · precargas (1-dic-2026, JP vía la charla de Clodi: «que Clodi te pueda ayudar con todas las precargas de las
+// funciones de los módulos»; guía común _shared/ACCIONES_CLODI.md) ═══
+// Clodi PREPARA el formulario; se guarda solo cuando la persona toca Enviar en la tarjeta de Clodi (corre la misma función
+// del botón Guardar, con sus permisos, «pide permiso» y auditoría) o Guardar en la pantalla.
+// Nada de borrar, desactivar ni registrar pagos: el pago lo marca Tesorería o la persona en la ficha.
+const _clodiResalta = (btn) => { if (!btn) return; btn.classList.add('asist-resalta'); setTimeout(() => btn.classList.remove('asist-resalta'), 4000); try { btn.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (_) {} };
+const _clodiBoton = (dentro, fn) => dentro && [...dentro.querySelectorAll('button')].find(b => (b.getAttribute('onclick') || '').startsWith(fn + '('));
+const _clodiImps = () => CAT.filter(k => k.activo);
+const _clodiListaImps = () => _clodiImps().map(k => k.clave + ' = ' + k.nombre).join(', ');
+const _clodiFecha = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '') && !isNaN(new Date(s + 'T12:00:00'));
+const _clodiMes = s => /^\d{4}-(0[1-9]|1[0-2])$/.test(s || '');
+const _clodiPoner = (id, v) => { const el = document.getElementById(id); if (!el) return; if (el.type === 'checkbox') el.checked = !!v; else el.value = v == null ? '' : String(v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+const _clodiIr = (k) => { if (!document.getElementById('tab-' + k)?.classList.contains('active')) switchTab(k); };
+const _clodiMismoSub = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
+window.ADORNO_ACCIONES = (window.ADORNO_ACCIONES || []).concat([{
+  nombre: 'cargar_vencimiento',
+  get descripcion() {
+    return 'Prepara un vencimiento NUEVO en el Calendario de Impuestos (por ejemplo una prórroga que salió en el medio del mes, o una cuota que no estaba): '
+      + 'impuesto, período, detalle (1Q, cuota 2…), fecha en que vence, fuente y si es fecha oficial. La persona lo revisa y lo envía. '
+      + 'No cambia ni borra vencimientos que ya están (eso se edita en el Calendario). Impuestos: ' + _clodiListaImps() + '.';
+  },
+  get parametros() {
+    return { type: 'object', properties: {
+      impuesto: { type: 'string', enum: _clodiImps().map(k => k.clave), description: 'Clave del impuesto' },
+      periodo: { type: 'string', description: 'Período del impuesto, formato AAAA-MM (el mes que se declara, no el del vencimiento)' },
+      detalle: { type: 'string', description: 'Opcional: 1Q / 2Q, «Cuota 2», «Anticipo 3»…' },
+      vence: { type: 'string', description: 'Fecha de vencimiento, formato AAAA-MM-DD' },
+      fuente: { type: 'string', description: 'Opcional: de dónde sale la fecha (por ejemplo «agenda ARCA», «RG 5xxx»)' },
+      fecha_oficial: { type: 'boolean', description: 'true solo si la fecha sale de la norma o la agenda oficial' } },
+      required: ['impuesto', 'periodo', 'vence'] };
+  },
+  disponible: () => INICIADO && !!session && permiso('impuestos.calendario') !== 'o',
+  async preparar(p) {
+    const k = _clodiImps().find(x => x.clave === p.impuesto);
+    if (!k) return { ok: false, error: 'no encontré ese impuesto' };
+    if (!_clodiMes(p.periodo)) return { ok: false, error: 'no entendí el período (tiene que ser mes y año)' };
+    if (!_clodiFecha(p.vence)) return { ok: false, error: 'no entendí la fecha de vencimiento' };
+    const sub = String(p.detalle || '').trim().slice(0, 40);
+    const { data: ya } = await sb.from('impuestos_calendario').select('subperiodo, vencimiento').eq('impuesto', k.clave).eq('periodo', p.periodo + '-01');
+    const igual = (ya || []).find(c => _clodiMismoSub(c.subperiodo, sub));
+    if (igual) return { ok: false, error: `ya hay un vencimiento de ${k.nombre} ${perTxt(p.periodo + '-01', igual.subperiodo)}: vence el ${fmtF(igual.vencimiento)}. Si hay que cambiar la fecha, se edita en el Calendario` };
+    _clodiIr('calendario');
+    cerrarOv(); nuevoVencimiento();
+    _clodiPoner('v-imp', k.clave); _clodiPoner('v-per', p.periodo); _clodiPoner('v-sub', sub); _clodiPoner('v-vto', p.vence);
+    _clodiPoner('v-fte', p.fuente ? String(p.fuente).trim().slice(0, 120) : ''); _clodiPoner('v-ver', p.fecha_oficial === true);
+    _clodiResalta(_clodiBoton(document.getElementById('ov'), 'guardarNuevoVto'));
+    return { ok: true, resumen: `vencimiento nuevo de ${k.nombre} ${perTxt(p.periodo + '-01', sub || null)}: vence el ${fmtF(p.vence)}${p.fecha_oficial === true ? ' (fecha oficial ✓)' : ' (fecha estimada)'}${p.fuente ? ' · fuente: ' + String(p.fuente).trim() : ''}` };
+  },
+  async confirmar(p) {
+    if (!document.getElementById('v-vto')) { const r = await this.preparar(p); if (!r.ok) return r; }
+    await guardarNuevoVto();   // si se guardó, cierra la ventana
+    return !document.getElementById('v-vto')
+      ? { ok: true, mensaje: 'Listo, el vencimiento quedó en el Calendario.' }
+      : { ok: false, error: 'no se guardó (lo cancelaste o hubo un problema: mirá el aviso en la pantalla)' };
+  },
+}, {
+  nombre: 'cargar_obligacion',
+  get descripcion() {
+    return 'Prepara la ficha de una obligación del Tablero de Impuestos (un impuesto de un período): lo que dice la DDJJ (impuesto determinado, saldo a favor, '
+      + 'fecha de presentación, número de transacción), el VEP (número, importe a pagar, vencimiento del VEP), «marcar como» (sin movimiento, no corresponde, '
+      + 'compensada) y notas. Si la obligación ya está en el Tablero, abre esa misma ficha y cambia solo lo que se diga; si no está (un plan de pagos, un despacho), '
+      + 'la crea. NO registra pagos (fecha e importe pagado: el pago llega de Tesorería o lo marca la persona), no sube archivos y no borra. '
+      + 'La persona revisa y envía. Impuestos: ' + _clodiListaImps() + '.';
+  },
+  get parametros() {
+    return { type: 'object', properties: {
+      impuesto: { type: 'string', enum: _clodiImps().map(k => k.clave), description: 'Clave del impuesto' },
+      periodo: { type: 'string', description: 'Período del impuesto, formato AAAA-MM (el mes que se declara)' },
+      detalle: { type: 'string', description: 'Opcional: 1Q / 2Q, «Cuota 2», «Anticipo 3»… (cuando el impuesto tiene varias en el mes)' },
+      vence: { type: 'string', description: 'Opcional: fecha de vencimiento AAAA-MM-DD, solo si es distinta de la del calendario' },
+      determinado: { type: 'number', description: 'Impuesto determinado en la DDJJ, en pesos' },
+      saldo_a_favor: { type: 'number', description: 'Saldo a favor que queda, en pesos' },
+      presentada: { type: 'string', description: 'Fecha de presentación de la DDJJ, AAAA-MM-DD' },
+      ddjj_nro: { type: 'string', description: 'Número de transacción de la DDJJ' },
+      vep_nro: { type: 'string', description: 'Número de VEP' },
+      importe_vep: { type: 'number', description: 'Importe a pagar del VEP, en pesos' },
+      vep_vence: { type: 'string', description: 'Fecha en que vence el VEP, AAAA-MM-DD' },
+      marcar_como: { type: 'string', enum: ['sin_movimiento', 'no_corresponde', 'compensada'], description: 'Solo si lo dice: sin movimiento (DDJJ en cero), no corresponde, o compensada con saldo a favor (no se paga)' },
+      notas: { type: 'string', description: 'Comentario opcional' } },
+      required: ['impuesto', 'periodo'] };
+  },
+  disponible: () => INICIADO && !!session && permiso('impuestos.cargar_obligacion') !== 'o',
+  async preparar(p) {
+    const k = _clodiImps().find(x => x.clave === p.impuesto);
+    if (!k) return { ok: false, error: 'no encontré ese impuesto' };
+    if (!_clodiMes(p.periodo)) return { ok: false, error: 'no entendí el período (tiene que ser mes y año)' };
+    for (const [c, t] of [['vence', 'de vencimiento'], ['presentada', 'de presentación'], ['vep_vence', 'del VEP']])
+      if (p[c] != null && p[c] !== '' && !_clodiFecha(p[c])) return { ok: false, error: 'no entendí la fecha ' + t };
+    for (const c of ['determinado', 'saldo_a_favor', 'importe_vep'])
+      if (p[c] != null && p[c] !== '' && !isFinite(Number(p[c]))) return { ok: false, error: 'no entendí un importe' };
+    const sub = String(p.detalle || '').trim().slice(0, 40);
+    const { data, error } = await sb.rpc('impuestos_tablero', { p_anio: Number(p.periodo.slice(0, 4)) });
+    if (error) return { ok: false, error: 'no pude leer el Tablero: ' + txtError(error) };
+    const del = (data || []).filter(r => r.impuesto === k.clave && String(r.periodo).slice(0, 7) === p.periodo);
+    let r = del.find(x => _clodiMismoSub(x.subperiodo, sub));
+    if (!r && !sub && del.length > 1) return { ok: false, error: `${k.nombre} tiene varias en ese período (${del.map(x => x.subperiodo || 'sin detalle').join(', ')}): decime cuál` };
+    if (!r && !sub && del.length === 1) r = del[0];
+    _clodiIr('tablero');
+    cerrarOv();
+    if (r) { OB = { ...r }; pintarOb(); }
+    else { nuevaObligacion(); _clodiPoner('o-imp', k.clave); _clodiPoner('o-per', p.periodo); _clodiPoner('o-sub', sub); }
+    const puestos = [];
+    const poner = (id, v, txt) => { if (v == null || v === '') return; _clodiPoner(id, v); puestos.push(txt); };
+    poner('o-vto', p.vence, p.vence && 'vence ' + fmtF(p.vence));
+    poner('o-det', p.determinado, p.determinado != null && 'determinado ' + plata2(Number(p.determinado)));
+    poner('o-saf', p.saldo_a_favor, p.saldo_a_favor != null && 'saldo a favor ' + plata2(Number(p.saldo_a_favor)));
+    poner('o-pres', p.presentada, p.presentada && 'presentada el ' + fmtF(p.presentada));
+    poner('o-ddjjnro', p.ddjj_nro && String(p.ddjj_nro).trim().slice(0, 40), p.ddjj_nro && 'transacción ' + String(p.ddjj_nro).trim());
+    poner('o-vepnro', p.vep_nro && String(p.vep_nro).trim().slice(0, 40), p.vep_nro && 'VEP ' + String(p.vep_nro).trim());
+    poner('o-vepimp', p.importe_vep, p.importe_vep != null && 'a pagar ' + plata2(Number(p.importe_vep)));
+    poner('o-vepvto', p.vep_vence, p.vep_vence && 'el VEP vence ' + fmtF(p.vep_vence));
+    poner('o-marca', p.marcar_como, p.marcar_como && 'marcada como ' + ({ sin_movimiento: 'sin movimiento', no_corresponde: 'no corresponde', compensada: 'compensada' }[p.marcar_como]));
+    if (p.notas) { const n = document.getElementById('o-notas'); const t = String(p.notas).trim().slice(0, 300); _clodiPoner('o-notas', n && n.value.trim() ? n.value.trim() + '\n' + t : t); puestos.push('nota «' + t + '»'); }
+    if (!puestos.length && r) { cerrarOv(); return { ok: false, error: 'no me dijiste qué cargar en la ficha (importe de la DDJJ, VEP, fecha…)' }; }
+    _clodiResalta(_clodiBoton(document.getElementById('ov'), 'guardarOb'));
+    const cual = `${k.nombre} ${perTxt(p.periodo + '-01', (r ? r.subperiodo : sub) || null)}`;
+    const de = r ? (r.obligacion_id ? '' : ' (del calendario, se crea al guardar)') : ' (nueva, no estaba en el Tablero)';
+    const pagada = r && r.pagado_at ? ` · ojo: ya figura pagada el ${fmtF(r.pagado_at)}` : '';
+    return { ok: true, resumen: `${cual}${de}: ${puestos.join(' · ') || 'sin datos todavía'}${pagada}` };
+  },
+  async confirmar(p) {
+    if (!document.getElementById('o-det')) { const r = await this.preparar(p); if (!r.ok) return r; }
+    await guardarOb();   // si se guardó, cierra la ficha
+    return !document.getElementById('o-det')
+      ? { ok: true, mensaje: 'Listo, la obligación quedó guardada en el Tablero.' }
+      : { ok: false, error: 'no se guardó (lo cancelaste o hubo un problema: mirá el aviso en la pantalla)' };
+  },
+}, {
+  nombre: 'cargar_impuesto',
+  get descripcion() {
+    return 'Prepara en la pestaña Impuestos (el catálogo) el ALTA de un impuesto nuevo o el CAMBIO de la ficha o la regla de uno que ya está: nombre, organismo, '
+      + 'frecuencia, formulario, quién lo presenta, rol, cómo va a la planilla de Gastos (no va / por venta de cada local / % del sueldo banco / todo a una unidad / '
+      + 'a mano por unidad), categoría de la planilla, porcentaje, unidad fija, unidades incluidas, orden y notas. En uno que ya está cambia solo lo que se diga. '
+      + 'No desactiva ni borra impuestos. La persona revisa y envía. Impuestos que ya están: ' + CAT.map(k => k.clave + ' = ' + k.nombre + (k.activo ? '' : ' (inactivo)')).join(', ') + '.';
+  },
+  get parametros() {
+    return { type: 'object', properties: {
+      clave: { type: 'string', description: 'Clave del impuesto si ya existe; para uno nuevo, opcional (minúsculas y _, por ejemplo tasa_tigre)' },
+      nombre: { type: 'string', description: 'Nombre (obligatorio para uno nuevo)' },
+      organismo: { type: 'string', enum: Object.keys(ORG), description: Object.entries(ORG).map(([a, b]) => a + ' = ' + b).join(', ') },
+      frecuencia: { type: 'string', enum: Object.keys(FREC), description: Object.entries(FREC).map(([a, b]) => a + ' = ' + b).join(', ') },
+      formulario: { type: 'string', description: 'Formulario (F.2002, CM03…)' },
+      quien_presenta: { type: 'string', enum: ['estudio', 'banco', 'nosotros'], description: 'estudio = el estudio · banco = lo retiene el banco · nosotros = administración' },
+      rol: { type: 'string', enum: ['contribuyente', 'agente', 'terceros'], description: 'contribuyente = lo pagamos nosotros · agente = agente de retención · terceros = por cuenta de terceros' },
+      planilla_gastos: { type: 'string', enum: ['no_va', 'ventas', 'sueldo_banco', 'unidad_fija', 'manual'], description: 'Cómo va a la planilla de Gastos: no_va · ventas = por venta de cada local · sueldo_banco = % del sueldo banco · unidad_fija = todo a una unidad · manual = a mano por unidad' },
+      categoria_gastos: { type: 'string', enum: ['sueldos', 'alquiler', 'expensas', 'servicios', 'tarjetas', 'iibb', 'varios'], description: 'Categoría en la planilla de Gastos (obligatoria si va a la planilla)' },
+      porcentaje: { type: 'number', description: 'Porcentaje, solo para sueldo_banco (por ejemplo 55)' },
+      unidad_fija: { type: 'string', enum: UNIDADES.map(u => u.clave), description: 'Unidad, solo para unidad_fija: ' + UNIDADES.map(u => u.clave + ' = ' + u.nombre).join(', ') },
+      unidades_incluidas: { type: 'array', items: { type: 'string', enum: UNIDADES.map(u => u.clave) }, description: 'Solo estas unidades (vacío = todas)' },
+      orden: { type: 'integer', description: 'Orden en las listas' },
+      notas: { type: 'string', description: 'Notas' } },
+      required: [] };
+  },
+  disponible: () => INICIADO && !!session && permiso('impuestos.catalogo') !== 'o',
+  async preparar(p) {
+    const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
+    let c = CAT.find(x => x.clave === String(p.clave || '').trim().toLowerCase()) || (p.nombre ? CAT.find(x => norm(x.nombre) === norm(p.nombre)) : null);
+    let clave;
+    if (!c) {
+      if (!String(p.nombre || '').trim()) return { ok: false, error: p.clave ? 'no encontré ese impuesto; si es nuevo, decime el nombre' : 'para uno nuevo necesito el nombre' };
+      clave = (String(p.clave || '').trim() ? norm(p.clave) : norm(p.nombre)).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
+      if (!clave) return { ok: false, error: 'no pude armar la clave con ese nombre' };
+      if (CAT.some(x => x.clave === clave)) return { ok: false, error: `ya hay un impuesto con la clave ${clave}` };
+    }
+    _clodiIr('catalogo');
+    formImpuesto(c ? c.clave : '');
+    const g = id => document.getElementById(id);
+    const antes = {};
+    const campos = { nombre: 'f-nombre', organismo: 'f-org', frecuencia: 'f-frec', formulario: 'f-form', quien_presenta: 'f-quien', rol: 'f-rol',
+      planilla_gastos: 'f-pro', categoria_gastos: 'f-cat', porcentaje: 'f-pct', unidad_fija: 'f-uf', orden: 'f-orden', notas: 'f-notas' };
+    for (const [k, id] of Object.entries(campos)) antes[k] = g(id).value;
+    antes.unidades_incluidas = g('f-inc').value;
+    if (!c) _clodiPoner('f-clave', clave);
+    const fallar = error => { g('k-form').style.display = 'none'; return { ok: false, error }; };   // si algo no va, no queda el formulario a medias
+    for (const [k, id] of Object.entries(campos)) {
+      if (p[k] == null || p[k] === '') continue;
+      if (k === 'nombre' && c && norm(p.nombre) === norm(c.nombre)) continue;   // lo encontró por el nombre: no renombrar (mayúsculas, tildes)
+      const el = g(id);
+      if (el.tagName === 'SELECT' && ![...el.options].some(o => o.value === String(p[k]))) return fallar(`«${p[k]}» no es una opción válida para ${k.replace(/_/g, ' ')}`);
+      _clodiPoner(id, typeof p[k] === 'string' ? p[k].trim() : p[k]);
+    }
+    if (Array.isArray(p.unidades_incluidas)) _clodiPoner('f-inc', p.unidades_incluidas.filter(u => UNIDADES.some(x => x.clave === u)).join(', '));
+    if (g('f-pro').value !== 'no_va' && !g('f-cat').value) return fallar('si va a la planilla de Gastos, decime en qué categoría');
+    if (g('f-pro').value === 'unidad_fija' && !g('f-uf').value) return fallar('si va todo a una unidad, decime a cuál');
+    if (g('f-pro').value === 'sueldo_banco' && g('f-pct').value === '') return fallar('si va por % del sueldo banco, decime el porcentaje');
+    _clodiResalta(_clodiBoton(g('k-form'), 'guardarImpuesto'));
+    const txt = id => { const el = g(id); return el.tagName === 'SELECT' ? (el.selectedOptions[0]?.textContent || '') : el.value; };
+    if (!c) return { ok: true, resumen: `alta de «${g('f-nombre').value}» (clave ${clave}) · ${txt('f-org')} · ${txt('f-frec')} · presenta: ${txt('f-quien')} · planilla de Gastos: ${txt('f-pro')}${g('f-cat').value ? ', categoría ' + g('f-cat').value : ''}${g('f-pct').value ? ', ' + g('f-pct').value + ' %' : ''}${g('f-uf').value ? ', a ' + txt('f-uf') : ''}` };
+    const cambios = [];
+    for (const [k, id] of Object.entries(campos)) if (g(id).value !== antes[k]) cambios.push(`${k.replace(/_/g, ' ')}: ${txt(id) || '—'}`);
+    if (g('f-inc').value !== antes.unidades_incluidas) cambios.push('unidades: ' + (g('f-inc').value || 'todas'));
+    if (!cambios.length) return fallar(`no encontré nada para cambiar en «${c.nombre}» (ya está así)`);
+    return { ok: true, resumen: `cambios en «${c.nombre}»: ${cambios.join(' · ')}` };
+  },
+  async confirmar(p) {
+    const f = document.getElementById('k-form');
+    if (!f || f.style.display === 'none' || !document.getElementById('f-clave')) { const r = await this.preparar(p); if (!r.ok) return r; }
+    await guardarImpuesto();   // si se guardó, esconde el formulario
+    return document.getElementById('k-form').style.display === 'none'
+      ? { ok: true, mensaje: 'Listo, el impuesto quedó guardado en el catálogo.' }
+      : { ok: false, error: 'no se guardó (lo cancelaste o hubo un problema: mirá el aviso en la pantalla)' };
+  },
+}]);
+
 </script>
-<script src="manual.js?v=17"></script>
+<script src="manual.js?v=18"></script>
 <script src="adorno-tablas.js?v=cae6bdbf"></script>
 </body>
 </html>

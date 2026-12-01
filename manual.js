@@ -48,6 +48,7 @@ function _manualSecciones() {
         'Si la obligación vino de la carpeta del estudio (DOCUMENTOS/CONTADOR), abajo de la DDJJ aparece el archivo de respaldo: se abre en OneDrive. Por ejemplo, el listado de retenciones de cada quincena.',
         'Para Ingresos Brutos, el impuesto determinado es lo que se reparte a la planilla de Gastos por la venta de cada local.',
         'Los archivos quedan guardados en el sistema (privados, solo para quienes usan Impuestos). Para verlos, tocás el nombre.',
+        'Clodi te puede dejar la ficha preparada: decile, por ejemplo, «cargá la DDJJ de IVA de octubre: determinado $ 1.200.000, VEP 123456 por $ 1.200.000 que vence el 20/11». Abre la ficha de esa obligación (o la crea si no está en el Tablero) y completa lo que le dijiste; se guarda recién cuando tocás Enviar. El pago no lo marca: llega de Tesorería o lo cargás vos.',
       ],
     },
     {
@@ -83,6 +84,7 @@ function _manualSecciones() {
         'El día 1 de cada mes la PC de JP vuelve a consultar la agenda oficial de ARCA: si ARCA prorrogó o cambió una fecha, el calendario se corrige solo (queda anotado "antes dd/mm" en la fuente) y a JP le llega un aviso. Desde noviembre también carga las fechas del año siguiente cuando ARCA las publica.',
         'Si una fecha la cambiaste a mano, el chequeo no la pisa: solo avisa si ARCA dice otra cosa. Los anticipos de Ganancias (fechas de Martín) e Ingresos Brutos (Comisión Arbitral) no están en esa agenda y no se tocan.',
         'El botón ⊕ agrega un vencimiento (por ejemplo una prórroga que salió en el medio del mes).',
+        'Clodi te lo puede dejar preparado: decile, por ejemplo, «agregá un vencimiento de IVA de noviembre para el 22/12, prórroga de ARCA». Si ese vencimiento ya está, te avisa la fecha que tiene; se guarda recién cuando tocás Enviar.',
       ],
     },
     {
@@ -101,6 +103,7 @@ function _manualSecciones() {
         'Planilla de Gastos: "no va", "por venta de cada local", "% del sueldo banco", "todo a una unidad" o "a mano por unidad". Si va, hay que elegir la categoría de la planilla.',
         'Rol: contribuyente (lo pagamos nosotros), agente de retención (lo retenemos a otros, como las retenciones de Ganancias) o por cuenta de terceros (Bienes Personales de los socios).',
         'Desactivar un impuesto lo saca del Tablero y del reparto; lo cargado queda guardado.',
+        'Clodi te puede dejar preparada el alta de un impuesto o el cambio de su regla: decile, por ejemplo, «sumá la tasa de seguridad e higiene de Tigre: municipio, mensual, la presenta administración, va todo a Unicenter en Servicios». No desactiva ni borra impuestos; se guarda recién cuando tocás Enviar.',
       ],
     },
   ];
